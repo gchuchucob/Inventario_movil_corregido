@@ -13,7 +13,7 @@ import { getFirestore } from 'firebase/firestore';
 // ─────────────────────────────────────────────────────────────────────────────
 
 const firebaseConfig = {
-  apiKey:            import.meta.env.VITE_FIREBASE_API_KEY             ?? '=AIzaSyCgtBBoqxT7g0PLBQz_M4FpKc1u32a7iy4',
+  apiKey:            import.meta.env.VITE_FIREBASE_API_KEY             ?? 'AIzaSyCgtBBoqxT7g0PLBQz_M4FpKc1u32a7iy4',
   authDomain:        import.meta.env.VITE_FIREBASE_AUTH_DOMAIN         ?? 'inven-movil.firebaseapp.com',
   projectId:         import.meta.env.VITE_FIREBASE_PROJECT_ID          ?? 'inven-movil',
   storageBucket:     import.meta.env.VITE_FIREBASE_STORAGE_BUCKET      ?? 'inven-movil.firebasestorage.app',
