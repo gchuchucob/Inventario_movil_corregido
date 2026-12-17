@@ -4,6 +4,7 @@ import { AppProvider } from './context/AppContext';
 import { Loader2 } from 'lucide-react';
 
 import Dashboard     from './pages/Dashboard';
+import Sell          from './pages/Sell';
 import Inventory     from './pages/Inventory';
 import AddProduct    from './pages/AddProduct';
 import Movements     from './pages/Movements';
@@ -56,6 +57,7 @@ function AppRoutes() {
       <Routes>
         {/* Accesibles por todos */}
         <Route path="/"          element={<Dashboard />} />
+        <Route path="/sell"      element={<Sell />} />
         <Route path="/inventory" element={<Inventory />} />
         <Route path="/movements" element={<Movements />} />
         <Route path="/settings"  element={<Settings />} />

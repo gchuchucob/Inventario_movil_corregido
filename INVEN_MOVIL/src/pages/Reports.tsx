@@ -1,6 +1,8 @@
 import Layout from '../components/Layout';
 import { Download, ArrowLeftRight, Package, TrendingUp, AlertTriangle } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
+import { Link } from 'react-router-dom';
+import { Wallet } from 'lucide-react';
 
 export default function Reports() {
   const { products, movements } = useAppContext();
@@ -38,6 +40,9 @@ export default function Reports() {
   return (
     <Layout title="Reportes">
       <div className="space-y-6">
+        <Link to="/finances" className="flex items-center gap-3 bg-surface-container-low rounded-2xl p-4 font-bold text-sm text-primary">
+          <Wallet className="w-5 h-5" /> Ver finanzas del negocio
+        </Link>
         {/* Header */}
         <section className="flex flex-col gap-2">
           <div className="flex justify-between items-end">

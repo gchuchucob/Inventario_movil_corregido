@@ -1,7 +1,7 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell, LayoutDashboard, Package, ArrowLeftRight,
-  BarChart2, Settings, ArrowLeft, Menu, Wallet,
+  BarChart2, Settings, ArrowLeft, Menu, ShoppingCart,
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useDarkMode } from '../hooks/useDarkMode';
@@ -27,9 +27,9 @@ export default function Layout({ children, title = 'Inventario', showBack = fals
 
   const navItems = [
     { path: '/',          icon: LayoutDashboard, label: 'Inicio',      ownerOnly: false },
+    { path: '/sell',      icon: ShoppingCart,    label: 'Vender',      ownerOnly: false },
     { path: '/inventory', icon: Package,         label: 'Inventario',  ownerOnly: false },
     { path: '/movements', icon: ArrowLeftRight,  label: 'Movimientos', ownerOnly: false },
-    { path: '/finances',  icon: Wallet,          label: 'Finanzas',    ownerOnly: true  },
     { path: '/reports',   icon: BarChart2,        label: 'Reportes',    ownerOnly: true  },
     { path: '/settings',  icon: Settings,         label: 'Config.',     ownerOnly: false },
   ].filter(item => !item.ownerOnly || isOwner);

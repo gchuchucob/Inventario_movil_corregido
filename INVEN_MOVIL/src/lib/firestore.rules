@@ -1,34 +1,89 @@
-// Pega estas reglas en Firebase Console → Firestore → Reglas
+// Reglas de Firestore del POS.
+// Se despliegan con: firebase deploy --only firestore:rules
+//
+// Modelo:
+//   /users/{uid}                 perfil (role: owner | worker, storeId)
+//   /invites/{emailEnMinusculas} invitación de empleado { storeId }
+//   /stores/{storeId}            tienda + subcolecciones (products, movements, sales, finances)
+//
+// Un empleado solo tiene acceso mientras su invitación exista: si el dueño
+// lo quita de la lista, pierde el acceso aunque su perfil siga creado.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ── Usuarios ──────────────────────────────────────────────────────────
-    match /users/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+    function signedIn() { return request.auth != null; }
+    function myEmail()  { return request.auth.token.email.lower(); }
+    function me()       { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function hasProfile() { return exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function inviteFor(storeId) {
+      return exists(/databases/$(database)/documents/invites/$(myEmail()))
+        && get(/databases/$(database)/documents/invites/$(myEmail())).data.storeId == storeId;
+    }
+    function isOwnerOf(storeId) {
+      return signedIn() && hasProfile() && me().storeId == storeId && me().role == 'owner';
+    }
+    function isMemberOf(storeId) {
+      return signedIn() && hasProfile() && me().storeId == storeId
+        && (me().role == 'owner' || inviteFor(storeId));
     }
 
-    // ── Tiendas ───────────────────────────────────────────────────────────
-    match /stores/{storeId} {
-      allow read, write: if request.auth != null
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.storeId == storeId;
+    // ── Perfiles ────────────────────────────────────────────────────────────
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
 
-      // Productos — solo dueño puede escribir, ambos pueden leer
+      // Dueño: solo si la tienda indicada es suya. Empleado: solo con invitación.
+      allow create: if signedIn() && request.auth.uid == uid && (
+        (request.resource.data.role == 'owner'
+          && get(/databases/$(database)/documents/stores/$(request.resource.data.storeId)).data.ownerUid == uid)
+        || (request.resource.data.role == 'worker' && inviteFor(request.resource.data.storeId))
+      );
+
+      // Nunca se puede cambiar el rol ni la tienda desde el cliente.
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.storeId == resource.data.storeId;
+    }
+
+    // ── Invitaciones de empleados ───────────────────────────────────────────
+    match /invites/{email} {
+      allow read: if signedIn() && (myEmail() == email || isOwnerOf(resource.data.storeId));
+      allow create: if isOwnerOf(request.resource.data.storeId) && email == email.lower();
+      allow delete: if isOwnerOf(resource.data.storeId);
+    }
+
+    // ── Tiendas ─────────────────────────────────────────────────────────────
+    match /stores/{storeId} {
+      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow read:   if isMemberOf(storeId);
+      allow update: if isOwnerOf(storeId)
+        && request.resource.data.ownerUid == resource.data.ownerUid;
+
+      // Productos: el dueño los administra. El empleado solo puede
+      // descontar stock al vender (stock, status, unitsSold).
       match /products/{productId} {
-        allow read: if request.auth != null
-          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.storeId == storeId;
-        allow write: if request.auth != null
-          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner'
-          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.storeId == storeId;
+        allow read: if isMemberOf(storeId);
+        allow create, delete: if isOwnerOf(storeId);
+        allow update: if isOwnerOf(storeId) || (isMemberOf(storeId)
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['stock', 'status', 'unitsSold']));
       }
 
-      // Movimientos — dueño y empleado pueden crear, solo dueño borra
+      // Movimientos: ambos registran, solo el dueño borra.
       match /movements/{movementId} {
-        allow read, create: if request.auth != null
-          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.storeId == storeId;
-        allow delete: if request.auth != null
-          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner'
-          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.storeId == storeId;
+        allow read, create: if isMemberOf(storeId);
+        allow delete: if isOwnerOf(storeId);
+      }
+
+      // Ventas (tickets): ambos venden, solo el dueño anula/borra.
+      match /sales/{saleId} {
+        allow read, create: if isMemberOf(storeId);
+        allow update, delete: if isOwnerOf(storeId);
+      }
+
+      // Finanzas: solo el dueño.
+      match /finances/{financeId} {
+        allow read, write: if isOwnerOf(storeId);
       }
     }
   }
