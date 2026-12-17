@@ -16,6 +16,7 @@ export default function AddProduct() {
   const [category, setCategory] = useState('Abarrotes Generales');
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('');
+  const [cost, setCost] = useState('');
   const [stock, setStock] = useState('');
   const [maxStock, setMaxStock] = useState('');
   const [image, setImage] = useState<string | null>(null);
@@ -47,6 +48,7 @@ export default function AddProduct() {
       category,
       description,
       price: parseFloat(price) || 0,
+      cost: parseFloat(cost) || 0,
       stock: stockNum,
       maxStock: maxStockNum,
       imageUrl:
@@ -180,11 +182,31 @@ export default function AddProduct() {
           />
         </div>
 
+        {/* Costo: lo que le cuesta al negocio; sirve para calcular la ganancia real */}
+        <div className="space-y-1">
+          <label htmlFor="cost" className="block font-label font-semibold text-xs uppercase tracking-wider text-on-surface-variant ml-1">
+            Costo de compra ($)
+          </label>
+          <input
+            id="cost"
+            type="number"
+            min="0"
+            step="0.01"
+            value={cost}
+            onChange={e => setCost(e.target.value)}
+            className="w-full h-14 px-3 rounded-xl bg-surface-container-highest border-none focus:ring-2 focus:ring-primary/40 outline-none text-on-surface"
+            placeholder="0.00"
+          />
+          <p className="text-[11px] text-on-surface-variant ml-1">
+            Lo que pagas al proveedor por unidad. Con esto calculamos tu ganancia en cada venta.
+          </p>
+        </div>
+
         {/* Price, Stock, MaxStock */}
         <div className="grid grid-cols-3 gap-3">
           <div className="space-y-1">
             <label className="block font-label font-semibold text-xs uppercase tracking-wider text-on-surface-variant ml-1">
-              Precio ($)
+              Precio venta ($)
             </label>
             <input
               type="number"

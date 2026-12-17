@@ -8,6 +8,8 @@ export type Product = {
   category: string;
   description: string;
   price: number;
+  /** Costo de compra por unidad (para calcular ganancia). */
+  cost?: number;
   stock: number;
   maxStock: number;
   imageUrl: string;
@@ -37,6 +39,35 @@ export type FinanceTransaction = {
   date: string;
   amount: number;
   status: 'COMPLETADO' | 'RECIBIDO';
+};
+
+// ─── Ventas (POS) ─────────────────────────────────────────────────────────────
+
+export type PaymentMethod = 'EFECTIVO' | 'TRANSFERENCIA' | 'TARJETA' | 'FIADO';
+
+export type SaleItem = {
+  productId: string;
+  name: string;
+  price: number;
+  cost: number;
+  qty: number;
+};
+
+/** Documento /stores/{storeId}/sales/{saleId} — un ticket de venta. */
+export type Sale = {
+  id: string;
+  number: string;           // folio corto para el ticket
+  items: SaleItem[];
+  total: number;
+  profit: number;           // total - costo de lo vendido
+  paymentMethod: PaymentMethod;
+  cashReceived?: number;    // solo efectivo
+  change?: number;          // vuelto
+  customerName?: string;
+  createdAt: string;        // ISO
+  day: string;              // YYYY-MM-DD local, para el cierre de caja
+  createdBy?: string;
+  createdByName?: string;
 };
 
 // ─── Usuarios y tiendas ───────────────────────────────────────────────────────

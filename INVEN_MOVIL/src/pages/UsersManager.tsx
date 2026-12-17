@@ -2,7 +2,7 @@ import { useState } from 'react';
 import Layout from '../components/Layout';
 import { UserPlus, Trash2, Mail, Users, ShieldCheck, Loader2, AlertCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { doc, updateDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
+import { doc, writeBatch, arrayUnion, arrayRemove } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 
 export default function UsersManager() {
@@ -28,7 +28,11 @@ export default function UsersManager() {
 
     setLoading(true);
     try {
-      await updateDoc(doc(db, 'stores', store.id), { allowedEmails: arrayUnion(email) });
+      // La invitación es lo que da acceso; allowedEmails es solo para mostrar la lista.
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'invites', email), { storeId: store.id, createdAt: new Date().toISOString() });
+      batch.update(doc(db, 'stores', store.id), { allowedEmails: arrayUnion(email) });
+      await batch.commit();
       setNewEmail('');
       await refreshUser();
       showMsg('ok', `${email} añadido. Cuando inicie sesión tendrá acceso.`);
@@ -43,7 +47,10 @@ export default function UsersManager() {
     if (!store) return;
     setRemoving(email);
     try {
-      await updateDoc(doc(db, 'stores', store.id), { allowedEmails: arrayRemove(email) });
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'invites', email));
+      batch.update(doc(db, 'stores', store.id), { allowedEmails: arrayRemove(email) });
+      await batch.commit();
       await refreshUser();
       showMsg('ok', `${email} eliminado.`);
     } catch {

@@ -24,6 +24,8 @@ interface AuthContextType {
   loginEmail:    (email: string, password: string) => Promise<void>;
   loginGoogle:   () => Promise<void>;
   registerOwner: (email: string, password: string, name: string, storeName: string) => Promise<void>;
+  /** Crea una tienda para el usuario ya autenticado (p. ej. entró con Google sin invitación). */
+  createStoreForCurrentUser: (storeName: string) => Promise<void>;
   logout:        () => Promise<void>;
   refreshUser:   () => Promise<void>;
 }
@@ -46,6 +48,49 @@ async function fetchAppUser(uid: string): Promise<{ appUser: AppUser; store: Sto
   return { appUser, store };
 }
 
+/**
+ * Si el correo del usuario tiene una invitación (/invites/{email}),
+ * crea su perfil como empleado de esa tienda. Devuelve true si se unió.
+ */
+async function joinByInvite(fbUser: FirebaseUser): Promise<boolean> {
+  const email = fbUser.email?.toLowerCase();
+  if (!email) return false;
+  const inviteSnap = await getDoc(doc(db, 'invites', email));
+  if (!inviteSnap.exists()) return false;
+  const { storeId } = inviteSnap.data() as { storeId: string };
+  await setDoc(doc(db, 'users', fbUser.uid), {
+    email,
+    displayName: fbUser.displayName || email.split('@')[0],
+    photoURL: fbUser.photoURL || '',
+    role: 'worker' as UserRole,
+    storeId,
+    createdAt: new Date().toISOString(),
+  });
+  return true;
+}
+
+/** Crea la tienda y el perfil de dueño para un usuario autenticado. */
+async function createOwnerStore(fbUser: FirebaseUser, name: string, storeName: string) {
+  const email = fbUser.email?.toLowerCase() ?? '';
+  const storeRef = await addDoc(collection(db, 'stores'), {
+    name: storeName,
+    ownerUid: fbUser.uid,
+    ownerEmail: email,
+    allowedEmails: [],
+    address: '',
+    phone: '',
+    createdAt: new Date().toISOString(),
+  });
+  await setDoc(doc(db, 'users', fbUser.uid), {
+    email,
+    displayName: name,
+    photoURL: fbUser.photoURL || '',
+    role: 'owner' as UserRole,
+    storeId: storeRef.id,
+    createdAt: new Date().toISOString(),
+  });
+}
+
 // ─── Provider ─────────────────────────────────────────────────────────────────
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -59,7 +104,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setFirebaseUser(fbUser);
       if (fbUser) {
         try {
-          const result = await fetchAppUser(fbUser.uid);
+          let result = await fetchAppUser(fbUser.uid);
+          if (!result && await joinByInvite(fbUser).catch(() => false)) {
+            result = await fetchAppUser(fbUser.uid);
+          }
           if (result) {
             setAppUser(result.appUser);
             setStore(result.store);
@@ -80,13 +128,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return unsub;
   }, []);
 
-  const refreshUser = async () => {
-    if (!firebaseUser) return;
-    const result = await fetchAppUser(firebaseUser.uid);
+  const refreshUserFor = async (fbUser: FirebaseUser) => {
+    const result = await fetchAppUser(fbUser.uid);
     if (result) {
       setAppUser(result.appUser);
       setStore(result.store);
     }
+  };
+
+  const refreshUser = async () => {
+    if (firebaseUser) await refreshUserFor(firebaseUser);
   };
 
   const loginEmail = async (email: string, password: string) => {
@@ -106,24 +157,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const credential = await createUserWithEmailAndPassword(auth, email, password);
     const fbUser = credential.user;
     await updateProfile(fbUser, { displayName: name });
+    // Si el correo fue invitado como empleado, se une a esa tienda en vez de crear otra.
+    if (!(await joinByInvite(fbUser).catch(() => false))) {
+      await createOwnerStore(fbUser, name, storeName);
+    }
+    await refreshUserFor(fbUser);
+  };
 
-    // 1. Crear tienda
-    const storeRef = await addDoc(collection(db, 'stores'), {
-      name: storeName,
-      ownerUid: fbUser.uid,
-      ownerEmail: email,
-      allowedEmails: [],
-      createdAt: new Date().toISOString(),
-    });
-
-    // 2. Crear perfil de usuario con rol owner
-    await setDoc(doc(db, 'users', fbUser.uid), {
-      email,
-      displayName: name,
-      role: 'owner' as UserRole,
-      storeId: storeRef.id,
-      createdAt: new Date().toISOString(),
-    });
+  const createStoreForCurrentUser = async (storeName: string) => {
+    if (!firebaseUser) return;
+    const name = firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Dueño';
+    await createOwnerStore(firebaseUser, name, storeName);
+    await refreshUserFor(firebaseUser);
   };
 
   const logout = async () => {
@@ -134,7 +179,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider
       value={{
         firebaseUser, appUser, store, isLoading,
-        loginEmail, loginGoogle, registerOwner, logout, refreshUser,
+        loginEmail, loginGoogle, registerOwner, createStoreForCurrentUser, logout, refreshUser,
       }}
     >
       {children}
