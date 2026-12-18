@@ -1,0 +1,104 @@
+rules_version = '2';
+
+// Reglas de seguridad del POS.
+// users/{uid}                 perfil: negocio, rol (owner | supervisor | cashier) y estado
+// businesses/{bid}            datos del negocio; solo el encargado los cambia
+// businesses/{bid}/products   inventario
+// businesses/{bid}/customers  clientes
+// businesses/{bid}/transactions ventas
+// joinCodes/{code}            código para que un empleado pida unirse
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function profilePath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+    function me() {
+      return get(profilePath()).data;
+    }
+    function isActiveMember(bid) {
+      return signedIn() && exists(profilePath()) && me().businessId == bid && me().status == 'active';
+    }
+    function hasRole(bid, roles) {
+      return isActiveMember(bid) && me().role in roles;
+    }
+    function businessAfter(bid) {
+      return getAfter(/databases/$(database)/documents/businesses/$(bid)).data;
+    }
+    function onlyChanges(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn()
+        && (request.auth.uid == uid || hasRole(resource.data.businessId, ['owner', 'supervisor']));
+
+      // Encargado: su perfil se crea en el mismo lote que su negocio.
+      // Empleado: entra como cajero pendiente con un código válido.
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && (
+          (request.resource.data.role == 'owner'
+            && request.resource.data.status == 'active'
+            && businessAfter(request.resource.data.businessId).ownerId == uid)
+          ||
+          (request.resource.data.role == 'cashier'
+            && request.resource.data.status == 'pending'
+            && get(/databases/$(database)/documents/joinCodes/$(request.resource.data.joinCode)).data.businessId
+               == request.resource.data.businessId)
+        );
+
+      // Solo el encargado aprueba, cambia el rol o desactiva a sus empleados.
+      allow update: if hasRole(resource.data.businessId, ['owner'])
+        && resource.data.role != 'owner'
+        && onlyChanges(['role', 'status'])
+        && request.resource.data.role in ['supervisor', 'cashier']
+        && request.resource.data.status in ['pending', 'active', 'disabled'];
+
+      allow delete: if false;
+    }
+
+    match /businesses/{bid} {
+      allow read: if isActiveMember(bid);
+      allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid;
+      allow update: if hasRole(bid, ['owner']) && onlyChanges(['name', 'profile']);
+      allow delete: if false;
+
+      match /products/{productId} {
+        allow read: if isActiveMember(bid);
+        allow create, delete: if hasRole(bid, ['owner', 'supervisor']);
+        // Un cajero solo puede mover el stock (al vender).
+        allow update: if hasRole(bid, ['owner', 'supervisor'])
+          || (isActiveMember(bid) && onlyChanges(['stock']));
+      }
+
+      match /customers/{customerId} {
+        allow read, create, update: if isActiveMember(bid);
+        allow delete: if hasRole(bid, ['owner', 'supervisor']);
+      }
+
+      match /transactions/{transactionId} {
+        allow read: if isActiveMember(bid);
+        allow create: if isActiveMember(bid)
+          && request.resource.data.cashierId == request.auth.uid
+          && request.resource.data.status == 'completed';
+        // Anular: solo encargado o supervisor, y solo el estado.
+        allow update: if hasRole(bid, ['owner', 'supervisor'])
+          && onlyChanges(['status'])
+          && request.resource.data.status == 'voided';
+        allow delete: if false;
+      }
+    }
+
+    match /joinCodes/{code} {
+      // Se consulta un código a la vez; nadie puede listarlos.
+      allow get: if true;
+      allow list: if false;
+      allow create: if signedIn() && businessAfter(request.resource.data.businessId).ownerId == request.auth.uid;
+      allow update, delete: if false;
+    }
+  }
+}
